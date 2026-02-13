@@ -1,0 +1,17 @@
+# Azure Functions
+local.settings.json
+bin/
+obj/
+.python_packages/
+
+# Build artifacts
+*.zip
+function-app.zip
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

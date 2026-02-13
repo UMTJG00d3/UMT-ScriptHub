@@ -1,0 +1,76 @@
+name: Deploy ScriptHub
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AZURE_SUBSCRIPTION_ID: '2c0211d0-3fea-4c4d-830b-533a8a811c36'
+  AZURE_TENANT_ID: 'e0343d7b-d7c3-4cc3-96fd-711842fe4581'
+  RESOURCE_GROUP: 'UMT-ScriptHub'
+  FUNCTION_APP: 'umt-script-hub'
+  STORAGE_ACCOUNT: 'umtscripthub001'
+
+jobs:
+  deploy-infra:
+    runs-on: ubuntu-latest
+    if: contains(github.event.head_commit.message, '[infra]') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy Bicep
+        run: |
+          az group create --name ${{ env.RESOURCE_GROUP }} --location westus --tags project=UMT-ScriptHub
+          az deployment group create \
+            --resource-group ${{ env.RESOURCE_GROUP }} \
+            --template-file infrastructure/main.bicep
+
+  deploy-function:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy Function Code
+        run: |
+          cd azure-functions
+          zip -r ../function-app.zip .
+          az functionapp deployment source config-zip \
+            --resource-group ${{ env.RESOURCE_GROUP }} \
+            --name ${{ env.FUNCTION_APP }} \
+            --src ../function-app.zip
+
+  upload-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Upload Scripts to Blob
+        run: |
+          for script in scripts/**/*.ps1; do
+            blobName="${script#scripts/}"
+            echo "Uploading $blobName..."
+            az storage blob upload \
+              --account-name ${{ env.STORAGE_ACCOUNT }} \
+              --container-name scripts \
+              --name "$blobName" \
+              --file "$script" \
+              --overwrite \
+              --auth-mode login
+          done
